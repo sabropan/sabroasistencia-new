@@ -59,32 +59,84 @@ with tab1:
         fecha_consulta = st.date_input("Seleccionar Fecha", hoy_col)
 
     try:
-        query = conn.table("daily_attendance_summary").select("*").execute()
-        df_raw = pd.DataFrame(query.data)
+        # Consultar únicamente los registros del día seleccionado
+        query = (
+            conn.table("daily_attendance_summary")
+            .select("*")
+            .eq("fecha_dia", fecha_consulta.isoformat())
+            .order("persona")
+            .execute()
+        )
 
-        if not df_raw.empty:
-            df_raw['fecha_dia'] = pd.to_datetime(df_raw['fecha_dia']).dt.date
-            df_hoy = df_raw[df_raw['fecha_dia'] == fecha_consulta].copy()
+        df_hoy = pd.DataFrame(query.data or [])
 
-            with col_m1: st.markdown(f'<div class="metric-card"><h4>Personal</h4><h2>{len(df_hoy)}</h2></div>', unsafe_allow_html=True)
-            with col_m2: st.markdown(f'<div class="metric-card"><h4>Tardanzas</h4><h2>{len(df_hoy[df_hoy["tardanza"] == "SÍ"])}</h2></div>', unsafe_allow_html=True)
-            en_p = len(df_hoy[df_hoy["salida_real"] == "--"])
-            with col_m3: st.markdown(f'<div class="metric-card"><h4>En Planta</h4><h2>{en_p}</h2></div>', unsafe_allow_html=True)
+        # Indicadores del día
+        personal = len(df_hoy)
+        tardanzas = len(df_hoy[df_hoy["tardanza"] == "SÍ"])
 
-            if not df_hoy.empty:
-                url_base = "https://scynlrjnuywjcwovnzxh.supabase.co/storage/v1/object/public/empleados/"
-                df_hoy['foto_v'] = df_hoy['biometric_id'].apply(lambda x: f"{url_base}{str(x).zfill(8)}.jpg")
-                st.dataframe(
-                    df_hoy[['foto_v', 'persona', 'entrada_real', 'salida_real', 'tiempo_total', 'tardanza']],
-                    column_config={
-                        "foto_v": st.column_config.ImageColumn("", width="small"),
-                        "persona": "Empleado", "entrada_real": "Hora Entrada", "salida_real": "Hora Salida",
-                        "tiempo_total": "⏱️ Jornada", "tardanza": "¿Llegó Tarde?"
-                    },
-                    use_container_width=True, hide_index=True
-                )
-            else: st.warning(f"No hay registros para el día {fecha_consulta.strftime('%d/%m/%Y')}")
-    except Exception as e: st.error(f"Error en Monitor: {e}")
+        # Solo cuenta como "En Planta" quien registró entrada
+        # pero todavía no tiene salida.
+        en_p = len(
+            df_hoy[
+                df_hoy["entrada_real"].notna()
+                & (df_hoy["salida_real"] == "--")
+            ]
+        )
+
+        with col_m1:
+            st.markdown(
+                f'<div class="metric-card"><h4>Personal</h4><h2>{personal}</h2></div>',
+                unsafe_allow_html=True
+            )
+
+        with col_m2:
+            st.markdown(
+                f'<div class="metric-card"><h4>Tardanzas</h4><h2>{tardanzas}</h2></div>',
+                unsafe_allow_html=True
+            )
+
+        with col_m3:
+            st.markdown(
+                f'<div class="metric-card"><h4>En Planta</h4><h2>{en_p}</h2></div>',
+                unsafe_allow_html=True
+            )
+
+        if not df_hoy.empty:
+            url_base = "https://scynlrjnuywjcwovnzxh.supabase.co/storage/v1/object/public/empleados/"
+
+            df_hoy["foto_v"] = df_hoy["biometric_id"].apply(
+                lambda x: f"{url_base}{str(x).zfill(8)}.jpg"
+            )
+
+            st.dataframe(
+                df_hoy[
+                    [
+                        "foto_v",
+                        "persona",
+                        "entrada_real",
+                        "salida_real",
+                        "tiempo_total",
+                        "tardanza"
+                    ]
+                ],
+                column_config={
+                    "foto_v": st.column_config.ImageColumn("", width="small"),
+                    "persona": "Empleado",
+                    "entrada_real": "Hora Entrada",
+                    "salida_real": "Hora Salida",
+                    "tiempo_total": "⏱️ Jornada",
+                    "tardanza": "¿Llegó Tarde?"
+                },
+                use_container_width=True,
+                hide_index=True
+            )
+        else:
+            st.warning(
+                f"No hay empleados programados para el día {fecha_consulta.strftime('%d/%m/%Y')}"
+            )
+
+    except Exception as e:
+        st.error(f"Error en Monitor: {e}")
 
 # --- TAB 2: GESTIÓN DE HORARIOS ---
 with tab2:
